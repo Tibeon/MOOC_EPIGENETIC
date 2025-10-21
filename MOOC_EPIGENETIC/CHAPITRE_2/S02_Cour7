@@ -1,0 +1,10 @@
+if (!require("BiocManager", quietly = TRUE))
+    install.packages("BiocManager")
+BiocManager::install("TxDb.Mmusculus.UCSC.mm10.ensGene")
+
+# Librairie d'annotation
+base::library(
+  package = "TxDb.Mmusculus.UCSC.mm10.ensGene",
+  character.only = TRUE,
+  quietly = TRUE
+)

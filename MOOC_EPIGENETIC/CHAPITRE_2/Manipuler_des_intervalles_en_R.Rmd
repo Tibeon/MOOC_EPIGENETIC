@@ -1,0 +1,334 @@
+---
+title: "Manipuler des intervalles en R"
+date: "`r format(Sys.time(), '%d %m, %Y')`"
+footer: "Cancéropole – 2025"
+output: html_document
+---
+
+# Borner des intervalles
+
+Si on vous demande de compter, vous allez généralement répondre: 
+« 1, 2, 3 ... ». Bien que cette réponse vous semble être la seule valide sur le 
+moment, vous aurez bien quelques informaticiens et mathématiciens au fond de la
+salle pour répondre: « 0, 1, 2, 3 ... ». Et naturellement, vous lèverez les
+yeux au ciel. « Mais qui peut bien compter à partir de 0 ? »
+
+Qui ? Vous. En fait, dans le quotidien, nous comptons parfois à partir de 1,
+parfois à partir de 0. Parfois, nous faisons même les deux, créant des
+quiproquos et des incongruités.
+
+Ainsi, nous comptons les jours à partir du 1ier du mois, mais les heures de
+la journée commencent à minuit (0 heures 00) et finissent à la 24ième heure,
+et la soixantième minute, soit 23 heures 59.
+
+Pour le décompte des années, cela dépend de la spécialité: les historiens
+passent de l'an -1 à l'an 1, là où les géologues passent de l'an -1 à l'an 0!
+C'est tout le calendrier des années négatives qui est décalé de 1.
+
+En bioinformatique, nous n'avons malheureusement pas fait les choses mieux quand
+il s'est agit de compter les acides nucléiques. Il y avait les collègues issus
+de la biologie et des statistiques qui ont compté à partir de 1, et les autres,
+issus des mathématiques et de l'informatique qui ont compté à partir de 0.
+
+Par exemple, les formats [BED](https://en.wikipedia.org/wiki/BED_(file_format)) qui
+contiennents des intervalles, [BAM](https://en.wikipedia.org/wiki/SAM_(file_format))
+qui contiennent des alignements, ou le format [BigWig](https://genome.ucsc.edu/goldenPath/help/bigWig.html)
+qui contient des couvertures génomiques, comptent à partir de 0.
+
+Mais le format [SAM](https://en.wikipedia.org/wiki/SAM_(file_format)) qui
+contient des alignements décompressés, le format [VCF](https://en.wikipedia.org/wiki/Variant_Call_Format), 
+qui contient des variants, ou les formats
+[GFF](https://en.wikipedia.org/wiki/General_feature_format) et
+[GTF](https://en.wikipedia.org/wiki/Gene_transfer_format) qui décrivent les objets
+géniques, eux, comptent à partir de 1.
+
+Cela veut dire que si vous chercher les coordonnées d'un gène dans un [BED](https://en.wikipedia.org/wiki/BED_(file_format))
+et dans un [GTF](https://en.wikipedia.org/wiki/Gene_transfer_format), à un
+moment ou à un autre, il faudra décaler les coordonnées de 1 vers la gauche
+ou la droite.
+
+Si vous chercher des mutations chevauchant un peak, il vous faut un 
+[VCF](https://en.wikipedia.org/wiki/Variant_Call_Format) d'un côté et un
+[BED](https://en.wikipedia.org/wiki/BED_(file_format)) de l'autre! Attention,
+à une base près, vous ratez votre [SNP](https://en.wikipedia.org/wiki/Single-nucleotide_polymorphism)!
+
+# Ne jamais faire d'erreurs
+
+Pour éviter de faire des erreurs, utilisez des librairies ou des outils pour
+travailler sur des intervalles. Dans ce cours, nous allons vous proposer
+les librairies R et les outils les plus courants pour faire ces travaux.
+Ce ne sont pas les seuls ni les plus spécifiques. Demandez autour de vous
+ce qui est utilisé et restez sur les mêmes outils que vos collègues ou
+votre bioninformaticien⋅ne préféré⋅e. C'est le meilleur moyen d'obtenir de
+l'aide.
+
+En R : [GenomicRanges](https://bioconductor.org/packages/release/bioc/html/GenomicRanges.html), [Rsamtools](https://www.bioconductor.org/packages/release/bioc/html/Rsamtools.html), et 
+[plyranges](https://www.bioconductor.org/packages/release/bioc/html/plyranges.html)
+font ce travail. Leur idée a été simple: un seul format d'intervalles et on fait
+attention au moment où on lit. D'ailleurs, en R, si les tableaux commencent à
+compter à partir de 1, les [GenomicRanges](https://bioconductor.org/packages/release/bioc/html/GenomicRanges.html),
+eux, comptent à partir de 0!
+
+En Bash : [Bedtools](https://bedtools.readthedocs.io/en/latest/index.html), 
+[Htslib](https://www.htslib.org/), et 
+[deepTools](https://test-argparse-readoc.readthedocs.io/en/latest/) font un
+excellent travail. C'est d'ailleurs ceux-ci qu'on rencontre le plus souvent en
+publication. L'idée a été simple: ne pas toucher aux formats et toujours
+rendre un format connu. On est donc soumis aux vicissitudes des multiples
+formats.
+
+En Python : [pybedtools](https://daler.github.io/pybedtools/), 
+[Pysam](https://pysam.readthedocs.io/en/latest/), et
+[deepTools](https://github.com/deeptools/deepTools) sont des portages en miroir.
+Aucune surprise donc, c'est comme en Bash.
+
+Ne passez donc **jamais** par une [`dataframe`](https://en.wikipedia.org/wiki/Dataframe) 
+pour filtrer un fichier BED. Ne passez jamais par un [`join`](https://www.man7.org/linux/man-pages/man1/join.1.html)
+pour rechercher vos intersections d'intervalles, ne vous laissez pas convaincre,
+et utilisez une librairie faire pour. Sinon, vous allez décaler vos intervalles
+et travailler sur des choses fausses.
+
+# Rechercher des peaks communs
+
+```{r libraries_load, echo = TRUE, eval = TRUE, message = FALSE, warning = FALSE}
+# Librairies utilisée pour manipuler des intervalles
+base::library(
+  package = "plyranges", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+
+base::library(
+  package = "BiocIO", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+
+base::library(
+  package = "rtracklayer", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+
+base::library(
+  package = "Biostrings", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+```
+
+
+```{r}
+setwd("c:/Users/benoi/Windsurf/MOOC_Epigenetic")
+```
+```{r data_load}
+# Nos peaks H3K27M
+H3K27M <- plyranges::read_bed(
+  file="H3K27M.bed", 
+  genome_info = "mm10"
+)
+
+# Nos peaks PRC2 WT
+PRC2_WT <- plyranges::read_bed(
+  file="PRC2_WT.bed",
+  genome_info = "mm10"
+)
+```
+
+```{r intersect}
+# Rechercher des peaks communs
+intersection <- plyranges::intersect_ranges(
+  x = H3K27M, 
+  y = PRC2_WT
+)
+```
+
+```{r check_data}
+# Afficher les deux premiers intervalles
+utils::head(
+  x = intersection, 
+  n = 2
+)
+```
+
+Dans cet extrait de code, il aurait été simple de charger nos [BED](https://en.wikipedia.org/wiki/BED_(file_format))
+dans une dataframe. Après tout, un [BED](https://en.wikipedia.org/wiki/BED_(file_format))
+n'est rien d'autre qu'un tableau aux colonnes séparées par des tabulations.
+
+Mais avec la librairie [plyranges](https://www.bioconductor.org/packages/release/bioc/html/plyranges.html), 
+nous sommes plus rapides et certains de notre intersection.
+
+Nous chargeons les deux fichiers en mémoire, puis réalisons l'intersection.
+Nous pouvons même en regarder les 2 premiers résultats. Attention aux gros
+fichiers, ça peut prendre du temps. Pensez aussi à trier vos intervalles
+et à concaténer vos intervalles chevauchant pour aller plus vite!
+
+# Annoter des peaks
+
+```{r libraries_load2, echo = TRUE, eval = TRUE, message = FALSE, warning = FALSE}
+# Librairie d'annotation
+base::library(
+  package = "TxDb.Mmusculus.UCSC.mm10.ensGene", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+base::library(
+  package = "ChIPpeakAnno", 
+  character.only = TRUE, 
+  quietly = TRUE
+)
+```
+
+```{r annotate_macs2_1, echo=TRUE, eval=TRUE, message=FALSE, warning=FALSE}
+# Charger l'annotation comme un GenomicRange
+mouse_annotation <- ChIPpeakAnno::annoGR(
+  ranges = TxDb.Mmusculus.UCSC.mm10.ensGene
+)
+
+# Annoter nos peaks avec le gène le plus proche
+intersection <- ChIPpeakAnno::annotatePeakInBatch(
+  myPeakList = intersection, 
+  AnnotationData = mouse_annotation, 
+  output = "nearestLocation", 
+  ignore.strand = TRUE
+)
+
+# Afficher les deux premiers peaks
+utils::head(x = intersection, n = 2)
+```
+
+Ici, nous utilisons l'annotation génomique dédiée à la souris, pensez à utiliser
+l'annotation correspondante à votre génome. Un ordinateur est stupide, si vous
+donner des intervalles humains et annotez avec une base de données souris,
+l'ordinateur ne vous retiendra pas. Il fera la bêtise sans hésiter.
+
+Nous voyons enfin l'identifiant du gène et les positions du gène en question,
+idéal si vous voulez filtrer les peaks distants, proches, ou chevauchant un
+object génique de votre choix comme des UTR.
+
+# Comparer des peaks
+
+[IDR](https://github.com/nboley/idr) et [idr2d](https://bioconductor.org/packages/release/bioc/vignettes/idr2d/inst/doc/idr1d.html) calculent « l'Irreproductible Discovery Rate ». C'est
+une mesure de la reproductibilité de nos peaks. C'est aussi utilisé pour
+évaluer la cohésion au sein d'un groupe d'échantillons.
+
+Le premier est en bash et demeure très utilisé par le communauté. Le second
+est en R, et nous allons l'utiliser sur nos intervalles pour évaluer leur
+reproductibilité.
+
+Nous pourrions aussi faire des 
+[`heatmaps`](https://test-argparse-readoc.readthedocs.io/en/latest/content/tools/plotHeatmap.html), 
+des [`PCA`](https://test-argparse-readoc.readthedocs.io/en/latest/content/tools/plotPCA.html), 
+des [`correlations`](https://test-argparse-readoc.readthedocs.io/en/latest/content/tools/plotCorrelation.html) 
+ou des [`profils`](https://test-argparse-readoc.readthedocs.io/en/latest/content/tools/plotProfile.html)
+avec [deeptools](https://test-argparse-readoc.readthedocs.io/en/latest/content/list_of_tools.html)
+pour comparer nos peaks.
+
+Regardons comment calculer l'IDR.
+
+# IDR
+
+```{r ird_1, eval=TRUE, echo=TRUE, message=TRUE, warning=TRUE}
+# Librairie qui calcule l'IDR
+library(package = "idr2d", quietly = TRUE)
+
+# Fonction pour comparer deux jeux de peaks
+idr_results <- idr2d::estimate_idr1d(
+  rep1_df = base::as.data.frame(H3K27M),
+  rep2_df = base::as.data.frame(PRC2_WT),
+  value_transformation = "log"
+)
+```
+
+Les personnes les plus attentives me feront remarquer que pour faire
+ce calcul via la fonction `estimate_idr1d`, j'ai transformé mes peaks depuis
+un objet `GRanges`, vers un objet `data.frame`. Or, nous avons beaucoup
+répété de ne pas utiliser d'autre format que les `GRanges` pour manipuler
+nos intervalles.
+
+Bravo! Bien vu! Et vous avez raison. En l'occurence, c'est le développeur de la
+librairie `idr2d` qui demande une telle opération. Changer le type d'un objet,
+ça s'appelle « caster » en anglais. La meilleure traduction est « invoquer »
+en français, mais personne ne traduit jamais ce mot. Il est parfois traduit
+pas « incanter » quand l'auteur⋅ice d'un document est forcé⋅e à la traduction.
+
+Pour savoir ce qu'une fonction demande, utilisez:
+
+```{r seek_help, eval=TRUE, echo=TRUE, warning=TRUE, message=TRUE}
+utils::help(topic = "estimate_idr2d", package = "idr2d")
+```
+
+Quant au résultat, il s'obtient avec la fonction `summary()` que vous connaissez
+bien.
+
+```{r idr_results, echo=TRUE, eval=TRUE, message=TRUE, warning=FALSE}
+base::summary(idr_results)
+```
+
+Ici, la conclusion est que nos deux jeux de données sont différents. Plus il
+y a de peaks en commun, plus nous sommes confiants dans la reproductibilité
+de nos expériences. Il n'y a pas de valeur seuil unanimement utilisée pour
+définir un « bon » d'un « mauvais » IDR, mais quand on a 0.03% de nos peaks
+en commun, on sait que c'est très différent!
+
+```{r display_idr_plot, echo=TRUE, eval=TRUE, message=TRUE, warning=FALSE, fig.width=8, fig.height=8}
+library(ggplot2)
+
+df <- idr_results$rep1_df
+p <- ggplot(df, aes(x = value, y = rep_value)) +
+  geom_point(alpha = 0.3, size = 2) +
+  geom_abline(intercept = 0, slope = 1, color = "red", linewidth = 1) +
+  labs(title = "IDR Scatterplot", x = "Rep1 signal", y = "Rep2 signal") +
+  theme_minimal() +
+  theme(aspect.ratio = 1)
+
+print(p)
+ggsave("idr_scatterplot.png", plot = p, width = 8, height = 8, dpi = 150)
+```
+
+
+Ici, nous souhaitons une belle diagonale rouge pour des échantillons identiques,
+et nous en éloigner pour des conditions différentes.
+
+En pratique, si vous travailler en cancérologie, c'est bien souvent un effet
+inter-personnel qui passe avant l'effet d'un traitement. Ce problème existe
+aussi en RNA-Seq.
+
+# Décaler des intervalles
+
+```{r shift_intervals, eval=TRUE, echo=TRUE, message=TRUE, warning=TRUE}
+H3K27M_shifted <- GenomicRanges::shift(H3K27M, 4)
+utils::head(x = H3K27M, n = 1)
+utils::head(x = H3K27M_shifted, n = 1)
+```
+
+Imaginons que nous travaillons en Atac-Seq. Votre Tn5 coupe les domaines
+accessibles de la chromatine en insérant des adapters de 9 nucléotides de
+long. Cela signifie que vos intervalles sont tous décalés de 4 nucléotides
+en moins sur le brin sens, et de 5 nucléotides en trop sur le brin non-sens.
+Pour analyser vos intervalles, il faut les décaler. En anglais on parle de
+« base-shifting ».
+
+Vous pouvez opérer ce décalage, vous avez plusieurs options:
+
+1. Lors de l'alignement
+1. Lors du Peak-calling
+1. Lors de l'analyse des peaks (notre cas)
+
+Dans notre cas particulier, nous n'avons que des peaks sur le brin sens, donc
+un seul décalage à opérer.
+
+Surtout, ne faites ces opération qu'une seule fois!
+
+# Citations
+
+1. Bedtools: Quinlan, Aaron R., and Ira M. Hall. "BEDTools: a flexible suite of utilities for comparing genomic features." Bioinformatics 26.6 (2010): 841-842.
+1. deepTools: Ramírez, Fidel, et al. "deepTools: a flexible platform for exploring deep-sequencing data." Nucleic acids research 42.W1 (2014): W187-W191.
+1. GenomicRanges: Huber, Wolfgang, et al. "Orchestrating high-throughput genomic analysis with Bioconductor." Nature methods 12.2 (2015): 115-121.
+1. IDR: Li, Qunhua, et al. "Measuring reproducibility of high-throughput experiments." (2011): 1752-1779.
+1. ChIPpeakAnno: Zhu, Lihua J., et al. "ChIPpeakAnno: a Bioconductor package to annotate ChIP-seq and ChIP-chip data." BMC bioinformatics 11 (2010): 1-10.
+
+C'est tout pour cette introduction à la manipulation d'intervalles en R.
+Appliquez ces opérations sur vos jeux de données, et n'hésitez pas à essayer
+les très nombreuses autres fonctions des paquets et librairies suggérées
+tout au long de ce cours!
